@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小朋友上樓梯 - 內網極速對戰版</title>
+    <style>
+        body {
+            margin: 0; background-color: #0b0c10; color: #fff;
+            font-family: 'Segoe UI', Arial, sans-serif;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            min-height: 100vh; overflow: hidden;
+        }
+        h1 { margin: 5px 0; color: #66fcf1; font-size: 26px; text-shadow: 0 0 10px rgba(102, 252, 241, 0.5); }
+        
+        #ui-container {
+            display: flex; justify-content: space-between; width: 500px;
+            margin-bottom: 5px; font-size: 16px; font-weight: bold; visibility: hidden;
+        }
+        .p1-ui { color: #4cc9f0; } .p2-ui { color: #f72585; }
+        #score-display { color: #ffb703; }
+        
+        #game-container { position: relative; width: 500px; height: 600px; }
+        canvas {
+            background-color: #1f2833; border: 4px solid #c5a059;
+            box-shadow: 0 0 25px rgba(197, 160, 89, 0.4); border-radius: 4px;
+        }
+
+        #countdown-screen {
+            display: none; position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%; background: rgba(31, 40, 51, 0.85);
+            align-items: center; justify-content: center; z-index: 4; pointer-events: none;
+        }
+        #countdown-text {
+            font-size: 90px; font-weight: bold; color: #66fcf1;
+            text-shadow: 0 0 20px rgba(102, 252, 241, 0.8);
+        }
+
+        #webrtc-lobby {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(31, 40, 51, 0.98); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; border: 4px solid #c5a059;
+            border-radius: 4px; box-sizing: border-box; z-index: 5; padding: 20px;
+            text-align: center;
+        }
+        .menu-title { font-size: 28px; color: #66fcf1; margin-bottom: 20px; font-weight: bold; }
+        .lobby-btn {
+            background: #4cc9f0; color: #000; border: none; padding: 12px 25px;
+            font-size: 16px; font-weight: bold; margin: 10px; border-radius: 20px;
+            cursor: pointer; transition: 0.2s;
+        }
+        .lobby-btn:hover { transform: scale(1.05); background: #66fcf1; }
+        .lobby-btn.vs { background: #f72585; color: #fff; }
+        
+        textarea {
+            width: 90%; height: 80px; margin: 10px 0; background: #111; color: #66fcf1;
+            border: 1px solid #444; border-radius: 5px; padding: 10px; font-size: 12px;
+            resize: none; font-family: monospace;
+        }
+        .step-text { color: #ffb703; font-size: 14px; margin-top: 15px; }
+        .hidden { display: none !important; }
+
+        #winnerText {
+            display: none; position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.95);
+            padding: 35px 40px; border-radius: 15px; font-size: 24px; font-weight: bold;
+            text-align: center; border: 2px solid #444; z-index: 10; width: 80%; box-sizing: border-box;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🏃‍♂️ 小朋友上樓梯 ⚡ 極速直連版</h1>
+    
+    <div id="ui-container">
+        <div class="p1-ui">玩家 A (藍): HP <span id="p1-hp">3</span></div>
+        <div id="score-display">高度: <span id="game-score">0</span>m</div>
+        <div class="p2-ui">玩家 B (紅): HP <span id="p2-hp">3</span></div>
+    </div>
+
+    <div id="game-container">
+        <div id="webrtc-lobby">
+            <div id="role-selection">
+                <div class="menu-title">選擇你的身分</div>
+                <button class="lobby-btn" onclick="startHostProcess()">👑 創建房間 (我是玩家 A)</button>
+                <button class="lobby-btn vs" onclick="startClientProcess()">🔗 加入房間 (我是玩家 B)</button>
+            </div>
+
+            <div id="host-ui" class="hidden">
+                <div class="menu-title">👑 主機連線中心</div>
+                <div class="step-text" id="host-status">點擊複製下方代碼給玩家 B：</div>
+                <textarea id="host-offer" readonly placeholder="房間代碼生成中..."></textarea>
+                <button class="lobby-btn" onclick="copyToClipboard('host-offer')">📋 複製房間代碼</button>
+                
+                <div class="step-text">請將 B 回傳的代碼貼在下方：</div>
+                <textarea id="host-answer-input" placeholder="貼上玩家 B 的回覆代碼..."></textarea>
+                <button class="lobby-btn vs" onclick="connectHost()">🚀 確認連線開始</button>
+            </div>
+
+            <div id="client-ui" class="hidden">
+                <div class="menu-title">🔗 客戶端連線中心</div>
+                <div class="step-text">請將玩家 A 的房間代碼貼在下方：</div>
+                <textarea id="client-offer-input" placeholder="貼上玩家 A 的房間代碼..."></textarea>
+                <button class="lobby-btn" onclick="generateAnswer()">✅ 產生回覆代碼</button>
+                
+                <div id="client-answer-section" class="hidden">
+                    <div class="step-text" id="client-status">請複製下方代碼傳回給玩家 A：</div>
+                    <textarea id="client-answer" readonly></textarea>
+                    <button class="lobby-btn vs" onclick="copyToClipboard('client-answer')">📋 複製回覆代碼</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="countdown-screen">
+            <div id="countdown-text">3</div>
+        </div>
+
+        <canvas id="gameCanvas" width="500" height="600"></canvas>
+        <div id="winnerText"><span id="winnerName"></span></div>
+    </div>
+
+    <script>
+        function copyToClipboard(elementId) {
+            const el = document.getElementById(elementId); el.select();
+            document.execCommand('copy'); alert('代碼已複製！');
+        }
+
+        // ==== 移除繞遠路的 TURN，改用乾淨的 STUN 高速直連 ====
+        const config = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+        let pc; let dc; let role = null; 
+
+        function initPeer() {
+            if (pc) return;
+            pc = new RTCPeerConnection(config);
+        }
+
+        // --- Host 流程 ---
+        async function startHostProcess() {
+            role = 'host';
+            document.getElementById('role-selection').classList.add('hidden');
+            document.getElementById('host-ui').classList.remove('hidden');
+
+            initPeer();
+            dc = pc.createDataChannel('game-channel');
+            setupDataChannel();
+
+            pc.onicecandidate = (e) => {
+                if (!e.candidate) {
+                    document.getElementById('host-offer').value = btoa(JSON.stringify(pc.localDescription));
+                }
+            };
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+        }
+
+        async function connectHost() {
+            const answerInput = document.getElementById('host-answer-input').value.trim();
+            try {
+                const answer = JSON.parse(atob(answerInput));
+                await pc.setRemoteDescription(new RTCSessionDescription(answer));
+            } catch (e) { alert('代碼格式錯誤！'); }
+        }
+
+        // --- Client 流程 ---
+        function startClientProcess() {
+            role = 'client';
+            document.getElementById('role-selection').classList.add('hidden');
+            document.getElementById('client-ui').classList.remove('hidden');
+            initPeer();
+            pc.ondatachannel = (e) => { dc = e.channel; setupDataChannel(); };
+        }
+
+        async function generateAnswer() {
+            const offerInput = document.getElementById('client-offer-input').value.trim();
+            try {
+                const offer = JSON.parse(atob(offerInput));
+                await pc.setRemoteDescription(new RTCSessionDescription(offer));
+                document.getElementById('client-answer-section').classList.remove('hidden');
+                
+                pc.onicecandidate = (e) => {
+                    if (!e.candidate) {
+                        document.getElementById('client-answer').value = btoa(JSON.stringify(pc.localDescription));
+                    }
+                };
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+            } catch (e) { alert('代碼格式錯誤！'); }
+        }
+
+        function setupDataChannel() {
+            dc.onopen = () => {
+                document.getElementById('webrtc-lobby').style.display = 'none';
+                document.getElementById('ui-container').style.visibility = 'visible';
+                initGameObjects(); runCountdown();
+                if (role === 'host') { initPlatforms(); hostGameLoop(); }
+            };
+            dc.onmessage = (e) => {
+                const data = JSON.parse(e.data);
+                if (role === 'host' && data.type === 'key') remoteKeys[data.key] = data.state;
+                if (role === 'client' && data.type === 'state') renderRemoteState(data);
+            };
+        }
+
+        // ==== 遊戲核心 ====
+        const canvas = document.getElementById('gameCanvas'); const ctx = canvas.getContext('2d');
+        const winnerText = document.getElementById('winnerText'); const winnerName = document.getElementById('winnerName');
+        const countdownScreen = document.getElementById('countdown-screen'); const countdownText = document.getElementById('countdown-text');
+
+        let gameStarted = false; let gameOver = false; let score = 0; let countdownActive = false;
+        const scrollSpeed = 1.3; const GRAVITY = 0.4;
+        let player1, player2; let platforms = []; const keys = {}; const remoteKeys = {}; 
+
+        window.addEventListener('keydown', e => {
+            if(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
+            if (role === 'host') keys[e.key] = true;
+            else if (role === 'client' && dc && dc.readyState === 'open') dc.send(JSON.stringify({type: 'key', key: e.key, state: true}));
+        });
+        window.addEventListener('keyup', e => {
+            if (role === 'host') keys[e.key] = false;
+            else if (role === 'client' && dc && dc.readyState === 'open') dc.send(JSON.stringify({type: 'key', key: e.key, state: false}));
+        });
+
+        function runCountdown() {
+            countdownActive = true; countdownScreen.style.display = 'flex';
+            let count = 3; countdownText.innerText = count;
+            let timer = setInterval(() => {
+                count--;
+                if (count > 0) countdownText.innerText = count;
+                else if (count === 0) countdownText.innerText = "GO!";
+                else { clearInterval(timer); countdownScreen.style.display = 'none'; countdownActive = false; gameStarted = true; }
+            }, 850);
+        }
+
+        function initGameObjects() {
+            player1 = { x: 120, y: 440, vx: 0, vy: 0, size: 24, color: '#4cc9f0', speed: 4.4, jumpForce: -9.8, hp: 3, isGrounded: false, alive: true };
+            player2 = { x: 350, y: 440, vx: 0, vy: 0, size: 24, color: '#f72585', speed: 4.4, jumpForce: -9.8, hp: 3, isGrounded: false, alive: true };
+            platforms = []; score = 0; gameOver = false; gameStarted = false;
+        }
+
+        function initPlatforms() {
+            platforms.push({ x: 30, y: 500, w: 440, h: 15, type: 'normal' });
+            let currentY = 500;
+            for (let i = 0; i < 8; i++) {
+                currentY -= 75; let platW = 100; let platX = Math.random() * (canvas.width - platW);
+                platforms.push({ x: platX, y: currentY, w: platW, h: 15, type: Math.random() < 0.2 ? 'spike' : 'normal' });
+            }
+        }
+
+        function updatePlayerLogic(player, left, right, up) {
+            if (!player.alive) return;
+            if (left) player.x -= player.speed; if (right) player.x += player.speed;
+            if (up && player.isGrounded) { player.vy = player.jumpForce; player.isGrounded = false; }
+            player.vy += GRAVITY; player.y += player.vy; player.y += scrollSpeed;
+            if (player.x < 0) player.x = 0; if (player.x + player.size > canvas.width) player.x = canvas.width - player.size;
+            if (player.y > canvas.height) { player.alive = false; player.hp = 0; }
+        }
+
+        function handlePlatformCollisions(player) {
+            if (!player.alive) return; player.isGrounded = false;
+            platforms.forEach(plat => {
+                if (player.x + player.size > plat.x && player.x < plat.x + plat.w && player.y + player.size >= plat.y && player.y + player.size - player.vy <= plat.y + 7 + scrollSpeed && player.vy >= 0) {
+                    player.y = plat.y - player.size; player.vy = 0; player.isGrounded = true;
+                    if (plat.type === 'spike' && player.vy === 0) { player.hp--; player.vy = -4; player.isGrounded = false; }
+                }
+            });
+        }
+
+        function hostGameLoop() {
+            if (gameStarted && !gameOver) {
+                updatePlayerLogic(player1, keys['a'], keys['d'], keys['w']);
+                updatePlayerLogic(player2, remoteKeys['ArrowLeft'], remoteKeys['ArrowRight'], remoteKeys['ArrowUp']);
+                handlePlatformCollisions(player1); handlePlatformCollisions(player2);
+                platforms.forEach(plat => plat.y += scrollSpeed);
+                if (platforms.length > 0 && platforms[0].y > canvas.height + 40) {
+                    platforms.shift(); score += 5; let platX = Math.random() * (canvas.width - 100);
+                    platforms.push({ x: platX, y: -20, w: 100, h: 15, type: Math.random() < 0.2 ? 'spike' : 'normal' });
+                }
+                if (player1.hp <= 0) player1.alive = false; if (player2.hp <= 0) player2.alive = false;
+                if (!player1.alive || !player2.alive) gameOver = true;
+            }
+            updateUI(); draw(); broadcastGameState(); requestAnimationFrame(hostGameLoop);
+        }
+
+        function broadcastGameState() { if (dc && dc.readyState === 'open') dc.send(JSON.stringify({ type: 'state', p1: player1, p2: player2, score: score, platforms: platforms, gameOver: gameOver })); }
+        function renderRemoteState(state) { player1 = state.p1; player2 = state.p2; platforms = state.platforms; score = state.score; gameOver = state.gameOver; updateUI(); draw(); }
+        function updateUI() { document.getElementById('p1-hp').innerText = player1?.hp||0; document.getElementById('p2-hp').innerText = player2?.hp||0; document.getElementById('game-score').innerText = score; if(gameOver) { winnerName.innerText = !player1.alive ? "紅色獲勝" : "藍色獲勝"; winnerText.style.display='block'; } }
+        function draw() { ctx.clearRect(0, 0, canvas.width, canvas.height); platforms.forEach(plat => { ctx.fillStyle = plat.type==='spike'?'#ff4d4d':'#c5a059'; ctx.fillRect(plat.x, plat.y, plat.w, plat.h); }); if(player1?.alive) { ctx.fillStyle = player1.color; ctx.fillRect(player1.x, player1.y, player1.size, player1.size); } if(player2?.alive) { ctx.fillStyle = player2.color; ctx.fillRect(player2.x, player2.y, player2.size, player2.size); } }
+    </script>
+</body>
+</html>
